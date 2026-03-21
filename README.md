@@ -1,19 +1,47 @@
 # chaosx
 
-## Project Description
+Chaosx is a compact simulation package for experimenting with chaotic social-behavior dynamics using PCA + bidirectional LSTM modeling.
 
-Chaosx is a project that models chaotic systems using machine learning techniques. It leverages LSTM networks to predict behaviors based on principal component analysis (PCA) of input data. The project can leverage CUDA for accelerated computations.
+## Highlights
 
-The project uses a fixed dataset containing individuals and their behaviors. From these individuals and behaviors, a chaotic connected network is created to model complex interactions and predict future states.
+- Clean Python module with **no import-time side effects**.
+- Reproducible simulations via explicit random seed control.
+- Config-driven training and perturbation search.
+- Runnable CLI for quick local experimentation.
+- Lightweight unit tests.
 
-## Setup Instructions
+## Installation
 
-### Prerequisites
+```bash
+python -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+pip install -e .
+```
 
-- Python 3.8 or higher
-- pip (Python package installer)
-- CUDA (optional, for GPU acceleration)
+## Run a simulation
 
-### Installation
+```bash
+python -m chaos.main --time-steps 60 --epochs 20 --seed 42
+```
 
-1. Clone the repository:
+Example output:
+
+```text
+Device: cpu
+Final training loss: 0.9821
+Perturbations tried: 8
+Pivotal states found: 13
+```
+
+## Run tests
+
+```bash
+pytest -q
+```
+
+## Project structure
+
+- `chaos/main.py`: core model, training, perturbation search, CLI.
+- `chaos/test_main.py`: unit tests for shape, training behavior, perturbation routine, and end-to-end simulation.
+
