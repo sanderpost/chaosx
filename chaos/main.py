@@ -1,148 +1,204 @@
+"""Core simulation utilities for the chaosx package.
+
+This module intentionally avoids work at import-time so it can be reused from
+code, tests, and a command line entrypoint.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import argparse
+import random
+from typing import Iterable
+
+import numpy as np
 import torch
 import torch.nn as nn
-import random
-import numpy as np
-from sklearn.decomposition import PCA
-from sklearn.preprocessing import StandardScaler
-import matplotlib.pyplot as plt
 
-# Check for GPU availability
-device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-
-# Define the Tensor Substrate (Sociological Data)
-time_steps = 365  # Number of days
-individuals = [
+DEFAULT_INDIVIDUALS = [
     "Person A", "Person B", "Person C", "Person D", "Person E", "Person F", "Person G", "Person H",
     "Person I", "Person J", "Person K", "Person L", "Person M", "Person N", "Person O", "Person P",
     "Person Q", "Person R", "Person S", "Person T", "Person U", "Person V", "Person W", "Person X",
     "Person Y", "Person Z", "Person AA", "Person AB", "Person AC", "Person AD", "Person AE", "Person AF",
     "Person AG", "Person AH", "Person AI", "Person AJ", "Person AK", "Person AL", "Person AM", "Person AN",
     "Person AO", "Person AP", "Person AQ", "Person AR", "Person AS", "Person AT", "Person AU", "Person AV",
-    "Person AW", "Person AX"
+    "Person AW", "Person AX",
 ]
-behaviors = [
+
+DEFAULT_BEHAVIORS = [
     "Post", "Like", "Share", "Comment", "Follow", "Unfollow", "Block", "Unblock",
     "Message", "Reply", "Retweet", "Favorite", "Mention", "Tag", "Upload", "Download",
     "Stream", "Subscribe", "Unsubscribe", "Join", "Leave", "Check-in", "Rate", "Review",
     "Bookmark", "Report", "Mute", "Unmute", "Pin", "Unpin", "React", "Invite", "Accept",
     "Decline", "Edit", "Delete", "Create", "Update", "View", "Search", "Browse", "Purchase",
-    "Sell", "Donate", "Volunteer", "Attend", "RSVP", "Cancel", "Save", "Share Story", "Vote"
+    "Sell", "Donate", "Volunteer", "Attend", "RSVP", "Cancel", "Save", "Share Story", "Vote",
 ]
 
-# Create a tensor with random values to simulate sociological data
-# Shape: [time_steps, num_individuals, num_behaviors]
-data = torch.randn(time_steps, len(individuals), len(behaviors)).to(device)
-print("Sociological Data Tensor created.")
 
-# Flatten the tensor data to 2D
-data_flattened = data.view(-1, len(behaviors)).cpu().numpy()
+@dataclass(frozen=True)
+class SimulationConfig:
+    time_steps: int = 180
+    pca_components: int = 10
+    hidden_size: int = 50
+    num_layers: int = 2
+    dropout: float = 0.2
+    learning_rate: float = 0.01
+    epochs: int = 60
+    seed: int = 7
 
-# Standardize the data
-scaler = StandardScaler()
-data_standardized = scaler.fit_transform(data_flattened)
 
-# Apply PCA
-pca_components = 10  # Reduce to 10 principal components
-pca = PCA(n_components=pca_components)
-data_pca = pca.fit_transform(data_standardized)
-
-# Reshape the PCA-transformed data back to 3D tensor format
-data_pca_reshaped = torch.tensor(data_pca).view(time_steps, len(individuals), -1).float().to(device)
-
-# (Optional) Visualize the PCA result
-plt.figure(figsize=(10, 6))
-plt.scatter(data_pca[:, 0], data_pca[:, 1], alpha=0.5)
-plt.title("PCA of Sociological Data")
-plt.xlabel("Principal Component 1")
-plt.ylabel("Principal Component 2")
-plt.show()
-
-# Create the Chaotic System Model
 class ChaoticSystemModel(nn.Module):
-    def __init__(self, input_size, hidden_size, output_size, num_layers=3, dropout=0.3):
-        super(ChaoticSystemModel, self).__init__()
-        # Multi-layer bidirectional LSTM with dropout
-        self.lstm = nn.LSTM(input_size, hidden_size, num_layers=num_layers, dropout=dropout,
-                            bidirectional=True, batch_first=True)
-        # Fully connected layer
-        self.fc = nn.Linear(hidden_size * 2, output_size)  # Multiply by 2 for bidirectional
+    def __init__(self, input_size: int, hidden_size: int, output_size: int, num_layers: int = 2, dropout: float = 0.2):
+        super().__init__()
+        self.lstm = nn.LSTM(
+            input_size,
+            hidden_size,
+            num_layers=num_layers,
+            dropout=dropout if num_layers > 1 else 0.0,
+            bidirectional=True,
+            batch_first=True,
+        )
+        self.fc = nn.Linear(hidden_size * 2, output_size)
 
-    def forward(self, x):
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
         lstm_out, _ = self.lstm(x)
-        output = self.fc(lstm_out)
-        return output
+        return self.fc(lstm_out)
 
-# Parameters for the model
-input_size = data_pca_reshaped.shape[2]  # Number of principal components
-hidden_size = 50                         # Hidden size in the LSTM
-output_size = len(behaviors)             # Number of behaviors
-num_layers = 3                           # Number of LSTM layers
-dropout = 0.3                            # Dropout rate
 
-# Create the model
-model = ChaoticSystemModel(input_size, hidden_size, output_size, num_layers, dropout).to(device)
+def get_device() -> torch.device:
+    return torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-# Training the Model
-# Dummy target values for training
-targets = torch.randn(time_steps, len(individuals), output_size).to(device)
 
-# Loss function and optimizer
-criterion = nn.MSELoss()
-optimizer = torch.optim.Adam(model.parameters(), lr=0.01)
+def set_seed(seed: int) -> None:
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(seed)
 
-# Training loop
-epochs = 1000
-for epoch in range(epochs):
-    model.train()
-    outputs = model(data_pca_reshaped)
-    loss = criterion(outputs, targets)
-    optimizer.zero_grad()
-    loss.backward()
-    optimizer.step()
 
-    if epoch % 100 == 0:
-        print(f'Epoch [{epoch}/{epochs}], Loss: {loss.item():.4f}')
+def build_sociological_tensor(time_steps: int, individuals: int, behaviors: int, device: torch.device) -> torch.Tensor:
+    return torch.randn(time_steps, individuals, behaviors, device=device)
 
-# Introduce Random Perturbations
-perturbation_count = 0
-while True:
-    perturbation_count += 1
-    data_perturbed = data_pca_reshaped.clone()
-    # Introduce a random perturbation
-    random_time = random.randint(0, time_steps - 1)
-    random_individual = random.randint(0, len(individuals) - 1)
-    random_component = random.randint(0, data_pca_reshaped.shape[2] - 1)
-    perturbation_value = random.uniform(0.1, 1.0)
-    data_perturbed[random_time, random_individual, random_component] += perturbation_value
 
-    print(f"Perturbation {perturbation_count}: Time Step {random_time}, Individual {individuals[random_individual]}, "
-          f"Principal Component {random_component}, Perturbation Value {perturbation_value:.4f}")
+def reduce_with_pca(data: torch.Tensor, n_components: int) -> torch.Tensor:
+    time_steps, individuals, num_behaviors = data.shape
+    flattened = data.view(-1, num_behaviors).float()
+    mean = flattened.mean(dim=0, keepdim=True)
+    std = flattened.std(dim=0, keepdim=True).clamp_min(1e-6)
+    standardized = (flattened - mean) / std
 
-    # Evaluate the model's response to the perturbation
+    # PCA via SVD (keep top principal components).
+    _, _, v_t = torch.linalg.svd(standardized, full_matrices=False)
+    projection = v_t[:n_components].T
+    reduced = standardized @ projection
+    return reduced.view(time_steps, individuals, -1)
+
+
+def train_model(model: ChaoticSystemModel, features: torch.Tensor, targets: torch.Tensor, epochs: int, learning_rate: float) -> float:
+    criterion = nn.MSELoss()
+    optimizer = torch.optim.Adam(model.parameters(), lr=learning_rate)
+
+    last_loss = 0.0
+    for _ in range(epochs):
+        model.train()
+        outputs = model(features)
+        loss = criterion(outputs, targets)
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
+        last_loss = float(loss.item())
+
+    return last_loss
+
+
+def find_pivotal_states(
+    model: ChaoticSystemModel,
+    features: torch.Tensor,
+    behavior_index: int,
+    min_ratio: float = 0.25,
+    threshold: float = 0.05,
+    max_perturbations: int = 300,
+) -> tuple[int, list[tuple[int, int]]]:
     model.eval()
+    perturbation_count = 0
+    time_steps, individual_count, components = features.shape
+
     with torch.no_grad():
-        original_output = model(data_pca_reshaped)
-        perturbed_output = model(data_perturbed)
+        baseline = model(features)
 
-    # Calculate the difference between the outputs
-    difference = torch.abs(perturbed_output - original_output)
+    while perturbation_count < max_perturbations:
+        perturbation_count += 1
+        perturbed = features.clone()
+        t_idx = random.randint(0, time_steps - 1)
+        i_idx = random.randint(0, individual_count - 1)
+        c_idx = random.randint(0, components - 1)
+        perturbed[t_idx, i_idx, c_idx] += random.uniform(0.1, 1.0)
 
-    # Focus on the 'Vote' behavior
-    vote_behavior_idx = behaviors.index('Vote')
-    difference_vote = difference[:, :, vote_behavior_idx]
+        with torch.no_grad():
+            perturbed_output = model(perturbed)
 
-    # Find pivotal states where the difference exceeds 0.05
-    pivotal_states = (difference_vote > 0.05).nonzero(as_tuple=True)
+        difference_vote = torch.abs(perturbed_output - baseline)[:, :, behavior_index]
+        pivotal = (difference_vote > threshold).nonzero(as_tuple=False)
 
-    # Check if at least 25% of the individuals have a pivotal change in 'Vote'
-    unique_individuals = set(pivotal_states[1].tolist())
-    print(f"Unique individuals with pivotal change in 'Vote': {len(unique_individuals)}")
-    if len(unique_individuals) >= len(individuals) * 0.25:
-        break
+        if pivotal.numel() == 0:
+            continue
 
-# Print Pivotal States in Human-Readable Form
-print(f"\nPivotal states identified after {perturbation_count} perturbation(s):")
-for time_idx, ind_idx in zip(*pivotal_states):
-    individual = individuals[ind_idx]
-    time_step = time_idx.item()
-    print(f"Time Step {time_step}: {individual} had a pivotal change in 'Vote'.")
+        unique_individuals = set(pivotal[:, 1].tolist())
+        if len(unique_individuals) >= int(individual_count * min_ratio):
+            return perturbation_count, [(int(t), int(i)) for t, i in pivotal.tolist()]
+
+    return perturbation_count, []
+
+
+def run_simulation(config: SimulationConfig, individuals: Iterable[str] = DEFAULT_INDIVIDUALS, behaviors: Iterable[str] = DEFAULT_BEHAVIORS) -> dict:
+    individuals = list(individuals)
+    behaviors = list(behaviors)
+    if "Vote" not in behaviors:
+        raise ValueError("behaviors must include 'Vote'")
+
+    set_seed(config.seed)
+    device = get_device()
+    data = build_sociological_tensor(config.time_steps, len(individuals), len(behaviors), device)
+
+    reduced = reduce_with_pca(data, config.pca_components).to(device)
+
+    model = ChaoticSystemModel(
+        input_size=reduced.shape[2],
+        hidden_size=config.hidden_size,
+        output_size=len(behaviors),
+        num_layers=config.num_layers,
+        dropout=config.dropout,
+    ).to(device)
+
+    targets = torch.randn(config.time_steps, len(individuals), len(behaviors), device=device)
+    final_loss = train_model(model, reduced, targets, epochs=config.epochs, learning_rate=config.learning_rate)
+
+    perturbation_count, pivotal = find_pivotal_states(model, reduced, behaviors.index("Vote"))
+    return {
+        "device": str(device),
+        "final_loss": final_loss,
+        "perturbation_count": perturbation_count,
+        "pivotal_states": pivotal,
+        "num_pivotal_states": len(pivotal),
+    }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Run the chaosx simulation")
+    parser.add_argument("--time-steps", type=int, default=SimulationConfig.time_steps)
+    parser.add_argument("--epochs", type=int, default=SimulationConfig.epochs)
+    parser.add_argument("--seed", type=int, default=SimulationConfig.seed)
+    args = parser.parse_args()
+
+    config = SimulationConfig(time_steps=args.time_steps, epochs=args.epochs, seed=args.seed)
+    result = run_simulation(config)
+
+    print(f"Device: {result['device']}")
+    print(f"Final training loss: {result['final_loss']:.4f}")
+    print(f"Perturbations tried: {result['perturbation_count']}")
+    print(f"Pivotal states found: {result['num_pivotal_states']}")
+
+
+if __name__ == "__main__":
+    main()
